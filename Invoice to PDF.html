@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Invoice to PDF</title>
+<meta name="claude:search" content="A mobile page to photograph or pick an invoice image, name it, convert it to PDF, and send it by email to kamil.bombe@maersk.com. Works with gallery or camera on a phone.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<style>
+  :root {
+    --paper: #F6F4EF;
+    --surface: #FFFFFF;
+    --ink: #1B2430;
+    --muted: #5B6573;
+    --line: #DAD6CC;
+    --accent: #0F5C63;
+    --accent-ink: #FFFFFF;
+    --danger: #B3261E;
+    --disabled: #B9C0C6;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --paper: #14191F;
+      --surface: #1D242C;
+      --ink: #EDEFF2;
+      --muted: #A3ADB8;
+      --line: #323C47;
+      --accent: #5FB7BF;
+      --accent-ink: #0D1A1C;
+      --danger: #FF8A80;
+      --disabled: #4A5560;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --paper: #14191F; --surface: #1D242C; --ink: #EDEFF2; --muted: #A3ADB8;
+    --line: #323C47; --accent: #5FB7BF; --accent-ink: #0D1A1C; --danger: #FF8A80;
+    --disabled: #4A5560; color-scheme: dark;
+  }
+
+  :root { box-sizing: border-box; padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
+  *, *::before, *::after { box-sizing: inherit; }
+  html { scroll-padding-top: env(safe-area-inset-top, 0px); }
+  body {
+    margin: 0;
+    min-height: 100%;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+    font-size: 16px;
+    line-height: 1.5;
+  }
+  main { max-width: 520px; margin: 0 auto; padding: 24px 20px 48px; }
+
+  h1 { font-size: 1.6rem; font-weight: 600; margin: 4px 0 4px; letter-spacing: -0.01em; }
+  .lead { color: var(--muted); margin: 0 0 28px; }
+
+  .step { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 18px; margin-bottom: 14px; }
+  .step-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 12px; }
+  .step-num { font-size: 0.85rem; font-weight: 600; color: var(--accent); min-width: 1.2em; }
+  .step-title { font-weight: 600; font-size: 1.02rem; }
+  .step-note { color: var(--muted); font-size: 0.9rem; margin: -4px 0 12px 0; }
+
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    min-height: 52px; padding: 12px 16px; border-radius: 12px; border: 1px solid var(--line);
+    background: var(--surface); color: var(--ink); font: inherit; font-weight: 500;
+    cursor: pointer; width: 100%; text-decoration: none;
+  }
+  .btn:focus-visible, input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .btn-primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .btn:disabled { background: var(--disabled); border-color: var(--disabled); color: var(--surface); cursor: not-allowed; }
+  .btn-block { margin-top: 10px; }
+
+  .file-input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+
+  .preview {
+    display: none; margin-top: 14px; width: 100%; max-height: 360px; object-fit: contain;
+    border-radius: 10px; background: var(--paper); border: 1px solid var(--line);
+  }
+  .preview.show { display: block; }
+  .hint { color: var(--muted); font-size: 0.9rem; margin: 10px 0 0; }
+
+  label.field-label { display: block; font-weight: 500; margin-bottom: 8px; }
+  input[type="text"] {
+    width: 100%; min-height: 52px; padding: 12px 14px; font: inherit; color: var(--ink);
+    background: var(--paper); border: 1px solid var(--line); border-radius: 12px;
+  }
+  input[type="text"][aria-invalid="true"] { border-color: var(--danger); }
+  .error { color: var(--danger); font-size: 0.9rem; margin: 8px 0 0; display: none; }
+  .error.show { display: block; }
+
+  .status { margin-top: 12px; padding: 12px 14px; border-radius: 12px; background: var(--paper); border: 1px solid var(--line); font-size: 0.95rem; display: none; }
+  .status.show { display: block; }
+  .recipient { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.95rem; word-break: break-all; }
+  .muted-small { color: var(--muted); font-size: 0.85rem; margin: 10px 0 0; }
+  .locked { opacity: 0.55; pointer-events: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Invoice to PDF</h1>
+  <p class="lead">Pick or photograph an invoice, name it, convert it, then send it.</p>
+
+  <section class="step" id="step1">
+    <div class="step-head"><span class="step-num">1</span><span class="step-title">Add invoice image</span></div>
+    <div class="row">
+      <button class="btn" type="button" id="btnGallery">Gallery</button>
+      <button class="btn" type="button" id="btnCamera">Camera</button>
+    </div>
+    <input class="file-input" type="file" id="gallery" accept="image/*">
+    <input class="file-input" type="file" id="camera" accept="image/*" capture="environment">
+    <img class="preview" id="preview" alt="Preview of the selected invoice">
+    <p class="hint" id="pickHint">No image selected yet.</p>
+  </section>
+
+  <section class="step locked" id="step2">
+    <div class="step-head"><span class="step-num">2</span><span class="step-title">Name the invoice</span></div>
+    <p class="step-note">Required. This becomes the PDF file name.</p>
+    <label class="field-label" for="invName">Invoice name</label>
+    <input type="text" id="invName" placeholder="e.g. INV-2026-0142" autocomplete="off" aria-describedby="nameError">
+    <p class="error" id="nameError">Enter an invoice name before converting.</p>
+  </section>
+
+  <section class="step locked" id="step3">
+    <div class="step-head"><span class="step-num">3</span><span class="step-title">Convert to PDF</span></div>
+    <button class="btn btn-primary" type="button" id="btnConvert" disabled>Convert to PDF</button>
+    <div class="status" id="convertStatus" role="status"></div>
+  </section>
+
+  <section class="step locked" id="step4">
+    <div class="step-head"><span class="step-num">4</span><span class="step-title">Send by email</span></div>
+    <p class="step-note">Your mail app opens with the PDF attached. You choose the recipient.</p>
+    <button class="btn btn-primary" type="button" id="btnSend" disabled>Send mail with PDF</button>
+    <button class="btn btn-block" type="button" id="btnCopy">Copy email address</button>
+    <p class="muted-small" id="sendHint">Tap Send to open your mail app with the PDF attached. Choose who to send it to.</p>
+    <div class="status" id="sendStatus" role="status"></div>
+  </section>
+</main>
+
+<script>
+(function () {
+  const RECIPIENT = "kamil.bombe@maersk.com";
+  // Paste your Google Apps Script web app URL here (setup steps are in the chat).
+  const APPS_SCRIPT_URL = "";
+  // Supabase project: invoice-pdf. Files go to the private 'invoices' bucket; details go to the 'invoices' table.
+  const SUPABASE_URL = "https://ivdrcpekvyqdspvqyxvz.supabase.co";
+  const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Iml2ZHJjcGVrdnlxZHNwdnF5eHZ6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc5NTYwNjgsImV4cCI6MjExMzUzMjA2OH0.RbrAYvNluYuHiYOgodX_Auu98J6X_BIxBMsoz9nQpcw";
+  const $ = (id) => document.getElementById(id);
+
+  const el = {
+    gallery: $("gallery"), camera: $("camera"),
+    btnGallery: $("btnGallery"), btnCamera: $("btnCamera"),
+    preview: $("preview"), pickHint: $("pickHint"),
+    step2: $("step2"), step3: $("step3"), step4: $("step4"),
+    invName: $("invName"), nameError: $("nameError"),
+    btnConvert: $("btnConvert"), convertStatus: $("convertStatus"),
+    btnSend: $("btnSend"), btnCopy: $("btnCopy"),
+    sendStatus: $("sendStatus"), sendHint: $("sendHint")
+  };
+
+  let imageDataUrl = null;   // selected image as data URL
+  let pdfBlob = null;        // converted PDF
+  let pdfFileName = "";      // e.g. "INV-2026-0142.pdf"
+
+  function setLocked(section, locked) {
+    section.classList.toggle("locked", locked);
+  }
+
+  function showStatus(node, text) {
+    node.textContent = text;
+    node.classList.add("show");
+  }
+
+  function hideStatus(node) {
+    node.textContent = "";
+    node.classList.remove("show");
+  }
+
+  function resetDownstream() {
+    pdfBlob = null;
+    pdfFileName = "";
+    hideStatus(el.convertStatus);
+    hideStatus(el.sendStatus);
+    el.btnSend.disabled = true;
+    setLocked(el.step3, true);
+    setLocked(el.step4, true);
+    updateConvertButton();
+  }
+
+  function updateConvertButton() {
+    const hasImage = !!imageDataUrl;
+    const hasName = el.invName.value.trim().length > 0;
+    el.btnConvert.disabled = !(hasImage && hasName);
+    setLocked(el.step3, !(hasImage && hasName));
+    el.btnConvert.textContent = pdfBlob ? "Convert again" : "Convert to PDF";
+  }
+
+  function loadFile(file) {
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      el.pickHint.textContent = "That file is not an image. Choose a photo or scan.";
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      imageDataUrl = reader.result;
+      el.preview.src = imageDataUrl;
+      el.preview.classList.add("show");
+      el.pickHint.textContent = "Image selected. Check the preview below.";
+      setLocked(el.step2, false);
+      resetDownstream();
+      el.invName.focus({ preventScroll: true });
+    };
+    reader.onerror = () => {
+      el.pickHint.textContent = "Could not read that image. Try another one.";
+    };
+    reader.readAsDataURL(file);
+  }
+
+  el.btnGallery.addEventListener("click", () => el.gallery.click());
+  el.btnCamera.addEventListener("click", () => el.camera.click());
+  el.gallery.addEventListener("change", (e) => { loadFile(e.target.files[0]); e.target.value = ""; });
+  el.camera.addEventListener("change", (e) => { loadFile(e.target.files[0]); e.target.value = ""; });
+
+  el.invName.addEventListener("input", () => {
+    const empty = el.invName.value.trim().length === 0;
+    el.invName.setAttribute("aria-invalid", "false");
+    el.nameError.classList.remove("show");
+    if (pdfBlob) resetDownstream();
+    updateConvertButton();
+  });
+
+  function safeFileName(name) {
+    const clean = name.trim();
+    return /\.pdf$/i.test(clean) ? clean : clean + ".pdf";
+  }
+
+  // Draw the image onto a canvas so every format (HEIC, PNG, WebP) becomes JPEG for the PDF.
+  function imageToJpeg(dataUrl) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement("canvas");
+        canvas.width = img.naturalWidth;
+        canvas.height = img.naturalHeight;
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#FFFFFF";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0);
+        resolve({
+          jpeg: canvas.toDataURL("image/jpeg", 0.92),
+          width: canvas.width,
+          height: canvas.height
+        });
+      };
+      img.onerror = () => reject(new Error("image decode failed"));
+      img.src = dataUrl;
+    });
+  }
+
+  async function saveToSupabase(blob, invoiceName, fileName) {
+    const storagePath = crypto.randomUUID() + ".pdf";
+    const headers = { apikey: SUPABASE_KEY, Authorization: "Bearer " + SUPABASE_KEY };
+
+    const up = await fetch(SUPABASE_URL + "/storage/v1/object/invoices/" + storagePath, {
+      method: "POST",
+      headers: Object.assign({ "Content-Type": "application/pdf" }, headers),
+      body: blob
+    });
+    if (!up.ok) throw new Error("file upload failed (" + up.status + ")");
+
+    const row = await fetch(SUPABASE_URL + "/rest/v1/invoices", {
+      method: "POST",
+      headers: Object.assign({ "Content-Type": "application/json", Prefer: "return=minimal" }, headers),
+      body: JSON.stringify({
+        invoice_name: invoiceName,
+        file_name: fileName,
+        storage_path: storagePath,
+        file_size_bytes: blob.size
+      })
+    });
+    if (!row.ok) throw new Error("table save failed (" + row.status + ")");
+  }
+
+  el.btnConvert.addEventListener("click", async () => {
+    const name = el.invName.value.trim();
+    if (!name) {
+      el.invName.setAttribute("aria-invalid", "true");
+      el.nameError.classList.add("show");
+      el.invName.focus();
+      return;
+    }
+    if (!imageDataUrl) return;
+
+    el.btnConvert.disabled = true;
+    showStatus(el.convertStatus, "Converting…");
+
+    try {
+      if (!window.jspdf || !window.jspdf.jsPDF) {
+        throw new Error("PDF library did not load. Check your connection and try again.");
+      }
+      const { jsPDF } = window.jspdf;
+      const { jpeg, width, height } = await imageToJpeg(imageDataUrl);
+
+      const doc = new jsPDF({ unit: "mm", format: "a4", orientation: "portrait" });
+      const pageW = doc.internal.pageSize.getWidth();
+      const pageH = doc.internal.pageSize.getHeight();
+      const margin = 10;
+      const maxW = pageW - margin * 2;
+      const maxH = pageH - margin * 2;
+      const ratio = Math.min(maxW / width, maxH / height);
+      const drawW = width * ratio;
+      const drawH = height * ratio;
+      const x = (pageW - drawW) / 2;
+      const y = (pageH - drawH) / 2;
+
+      doc.addImage(jpeg, "JPEG", x, y, drawW, drawH);
+      pdfBlob = doc.output("blob");
+      pdfFileName = safeFileName(name);
+
+      setLocked(el.step4, false);
+      el.btnSend.disabled = false;
+      showStatus(el.convertStatus, "PDF ready. Saving to Supabase…");
+      try {
+        await saveToSupabase(pdfBlob, name, pdfFileName);
+        showStatus(el.convertStatus, "PDF ready and saved to Supabase: " + pdfFileName);
+      } catch (saveErr) {
+        showStatus(el.convertStatus, "PDF ready, but saving to Supabase failed: " + saveErr.message);
+      }
+    } catch (err) {
+      pdfBlob = null;
+      showStatus(el.convertStatus, "Conversion failed. " + (err.message || "Try again."));
+    } finally {
+      updateConvertButton();
+    }
+  });
+
+  function downloadPdf() {
+    const url = URL.createObjectURL(pdfBlob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = pdfFileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  }
+
+  function blobToBase64(blob) {
+    return new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(String(r.result).split(",")[1]);
+      r.onerror = () => reject(new Error("could not read the PDF"));
+      r.readAsDataURL(blob);
+    });
+  }
+
+  async function sendAutomatic() {
+    showStatus(el.sendStatus, "Sending email…");
+    el.btnSend.disabled = true;
+    try {
+      const pdf = await blobToBase64(pdfBlob);
+      // no-cors: the browser cannot read the reply, so success is confirmed by the email arriving.
+      await fetch(APPS_SCRIPT_URL, {
+        method: "POST",
+        mode: "no-cors",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({
+          to: RECIPIENT,
+          subject: "Invoice: " + el.invName.value.trim(),
+          fileName: pdfFileName,
+          pdf: pdf
+        })
+      });
+      showStatus(el.sendStatus, "Sent to " + RECIPIENT + " with " + pdfFileName + ". If it does not arrive, check the script's Executions log.");
+    } catch (err) {
+      showStatus(el.sendStatus, "Email could not be sent. " + (err.message || "Check your connection."));
+    } finally {
+      el.btnSend.disabled = false;
+    }
+  }
+
+  el.btnSend.addEventListener("click", async () => {
+    if (!pdfBlob) return;
+    if (APPS_SCRIPT_URL) { await sendAutomatic(); return; }
+    const file = new File([pdfBlob], pdfFileName, { type: "application/pdf" });
+    const invoiceName = el.invName.value.trim();
+    const shareData = {
+      files: [file],
+      title: pdfFileName,
+      text: pdfFileName
+    };
+
+    // Preferred path: native share sheet with the PDF attached.
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share(shareData);
+        showStatus(el.sendStatus, "Mail app opened with " + pdfFileName + " attached. Choose the recipient.");
+        return;
+      } catch (err) {
+        if (err && err.name === "AbortError") return; // user closed the sheet
+      }
+    }
+
+    // Fallback: sharing is blocked in some viewers (including the Claude app preview), so ask the user to open the page in a browser.
+    showStatus(el.sendStatus, "Sharing is not available in this view. Open this page in your phone's browser (Chrome or Safari) and tap Send again.");
+  });
+
+  el.btnCopy.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(RECIPIENT);
+      el.btnCopy.textContent = "Address copied";
+      setTimeout(() => { el.btnCopy.textContent = "Copy email address"; }, 1800);
+    } catch (err) {
+      showStatus(el.sendStatus, "Could not copy. The address is " + RECIPIENT + ".");
+    }
+  });
+
+  updateConvertButton();
+})();
+</script>
+</body>
+</html>
